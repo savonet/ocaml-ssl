@@ -22,6 +22,12 @@ Unreleased
    `input_string` has no size limit, and a socket is used from one thread at a
    time without owning its file descriptor. A host or IP address mismatch
    raises `Error_v_application_verification`.
+-  Session resumption for clients: `Ssl.get_session` takes the session of a
+   connection, and `Ssl.set_session` offers it in the handshake of the next
+   one, which `Ssl.session_reused` tells. `Ssl.session_is_resumable` says
+   whether the session can be resumed: with TLS 1.3, only once the server's
+   ticket has been read, after the handshake. `Ssl.session_id` tells a new
+   session from the one a connection resumed.
 
 0.8.1 (2026-11-01)
 =====

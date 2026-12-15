@@ -1496,6 +1496,81 @@ CAMLprim value ocaml_ssl_get_negotiated_alpn_protocol(value socket) {
   CAMLreturn(caml_alloc_some(proto));
 }
 
+/* Sessions */
+
+#define Session_val(v) (*((SSL_SESSION **)Data_custom_val(v)))
+
+static void finalize_session(value block) {
+  SSL_SESSION *session = Session_val(block);
+  SSL_SESSION_free(session);
+}
+
+static struct custom_operations session_ops = {
+    "ocaml_ssl_session",      finalize_session,
+    custom_compare_default,   custom_hash_default,
+    custom_serialize_default, custom_deserialize_default};
+
+CAMLprim value ocaml_ssl_get_session(value socket) {
+  CAMLparam1(socket);
+  CAMLlocal1(block);
+  SSL *ssl = SSL_val(socket);
+  SSL_SESSION *session;
+
+  caml_release_runtime_system();
+  /* A reference of our own, released by the finalizer. */
+  session = SSL_get1_session(ssl);
+  caml_acquire_runtime_system();
+
+  if (session == NULL)
+    CAMLreturn(Val_none);
+
+  block = caml_alloc_custom(&session_ops, sizeof(SSL_SESSION *), 0, 1);
+  Session_val(block) = session;
+  CAMLreturn(caml_alloc_some(block));
+}
+
+CAMLprim value ocaml_ssl_set_session(value socket, value session) {
+  CAMLparam2(socket, session);
+  SSL *ssl = SSL_val(socket);
+  SSL_SESSION *sess = Session_val(session);
+  int ret;
+
+  caml_release_runtime_system();
+  /* SSL_set_session takes a reference of its own. */
+  ret = SSL_set_session(ssl, sess);
+  caml_acquire_runtime_system();
+
+  if (ret != 1)
+    caml_invalid_argument("Ssl.set_session");
+
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value ocaml_ssl_session_reused(value socket) {
+  CAMLparam1(socket);
+  SSL *ssl = SSL_val(socket);
+  int ret;
+
+  caml_release_runtime_system();
+  ret = SSL_session_reused(ssl);
+  caml_acquire_runtime_system();
+
+  CAMLreturn(Val_bool(ret == 1));
+}
+
+CAMLprim value ocaml_ssl_session_id(value session) {
+  CAMLparam1(session);
+  unsigned int len;
+  const unsigned char *id = SSL_SESSION_get_id(Session_val(session), &len);
+  CAMLreturn(caml_alloc_initialized_string(len, (const char *)id));
+}
+
+CAMLprim value ocaml_ssl_session_is_resumable(value session) {
+  CAMLparam1(session);
+  SSL_SESSION *sess = Session_val(session);
+  CAMLreturn(Val_bool(SSL_SESSION_is_resumable(sess) == 1));
+}
+
 CAMLprim value ocaml_ssl_connect(value socket) {
   CAMLparam1(socket);
   int ret, err;

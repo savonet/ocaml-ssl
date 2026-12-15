@@ -328,6 +328,16 @@ external set_alpn_protos : socket -> string list -> unit
 external get_negotiated_alpn_protocol : socket -> string option
   = "ocaml_ssl_get_negotiated_alpn_protocol"
 
+type session
+
+external get_session : socket -> session option = "ocaml_ssl_get_session"
+external set_session : socket -> session -> unit = "ocaml_ssl_set_session"
+external session_reused : socket -> bool = "ocaml_ssl_session_reused"
+external session_id : session -> string = "ocaml_ssl_session_id"
+
+external session_is_resumable : session -> bool
+  = "ocaml_ssl_session_is_resumable"
+
 external verify : socket -> unit = "ocaml_ssl_verify"
 
 type x509_check_flag =

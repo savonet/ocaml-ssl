@@ -539,6 +539,41 @@ val set_alpn_protos : socket -> string list -> unit
 (** Get the negotiated protocol from the connection. *)
 val get_negotiated_alpn_protocol : socket -> string option
 
+(** {3 Session resumption}
+
+    A client resumes a session by giving the session of an earlier connection to
+    the next one, before its handshake: the server then skips its certificate
+    and most of the handshake's work, if it still knows the session. With TLS
+    1.3, the server sends its tickets after the handshake, so the session of a
+    connection can be resumed only once the client has read some data from it:
+    {!session_is_resumable} tells. A session should be used for one connection
+    only, and only to the same server. *)
+
+(** A session, kept from a connection to resume it later. *)
+type session
+
+(** The session of a connection, if any. *)
+val get_session : socket -> session option
+
+(** [set_session socket session] offers [session] in [socket]'s handshake, to
+    resume it. It must be called before {!connect}.
+
+    @raise Invalid_argument if OpenSSL refuses the session. *)
+val set_session : socket -> session -> unit
+
+(** Whether the handshake of the socket resumed a session. *)
+val session_reused : socket -> bool
+
+(** Whether a session can be resumed: with TLS 1.3, once the server's ticket has
+    arrived. *)
+val session_is_resumable : session -> bool
+
+(** The session's identifier. With TLS 1.3, each ticket from the server makes a
+    session with an identifier of its own: a connection that resumed a session
+    and got no new ticket gives back, with {!get_session}, a session with the
+    identifier of the one it resumed. *)
+val session_id : session -> string
+
 (** Check the result of the verification of the X509 certificate presented by
     the peer, if any. Raises a [verify_error] on failure.
 
