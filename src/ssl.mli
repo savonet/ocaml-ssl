@@ -395,7 +395,10 @@ val set_context_alpn_protos : context -> string list -> unit
     client's available protocols.
 
     The handshake fails if the callback raises or returns a protocol the client
-    did not offer. *)
+    did not offer.
+
+    {!Runtime_lock} cannot be used on a socket whose context has an ALPN select
+    callback: its functions raise [Invalid_argument]. *)
 val set_context_alpn_select_callback :
   context -> (string list -> string option) -> unit
 
@@ -631,7 +634,12 @@ val output_int : socket -> int -> unit
 
     It works well with non blocking sockets where the usual semantics apply,
     i.e. handling of `EWOULDBLOCK`, `EGAIN`, etc. Additionally, the functions in
-    this module don't perform a copy of application data buffers. *)
+    this module don't perform a copy of application data buffers.
+
+    [Runtime_lock] cannot be used on a socket whose context has an ALPN select
+    callback ({!set_context_alpn_select_callback}): the callback runs OCaml
+    code, which cannot run while the lock is held. Its functions then raise
+    [Invalid_argument], before calling OpenSSL. *)
 module Runtime_lock : sig
   (** Connect an SSL socket. *)
   val connect : socket -> unit

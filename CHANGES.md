@@ -1,3 +1,11 @@
+Unreleased
+=====
+
+-  `Ssl.Runtime_lock` cannot be used on a socket whose context has an ALPN
+   select callback: its functions now raise `Invalid_argument` at once.
+   `Ssl.Runtime_lock.accept` used to hang in the handshake, since the callback
+   runs OCaml code, which waited for the runtime lock that the function held.
+
 0.8.1 (2026-11-01)
 =====
 

@@ -960,6 +960,20 @@ CAMLprim value ocaml_ssl_ctx_set_alpn_select_callback(value context, value cb) {
   CAMLreturn(Val_unit);
 }
 
+/* Whether the socket's context has an ALPN select callback, which runs OCaml
+ * code and so cannot run under Ssl.Runtime_lock. The context's slot holds the
+ * callback once set, and is never cleared; ocaml-ssl never changes a socket's
+ * context. [@@noalloc] */
+CAMLprim value ocaml_ssl_has_alpn_select_callback(value socket) {
+  SSL_CTX *ctx = SSL_get_SSL_CTX(SSL_val(socket));
+
+  if (!CRYPTO_THREAD_run_once(&callback_indexes_once, init_callback_indexes) ||
+      alpn_select_callback_index < 0)
+    return Val_false;
+  return Val_bool(SSL_CTX_get_ex_data(ctx, alpn_select_callback_index) !=
+                  NULL);
+}
+
 /* A password that does not fit in `buf`, like an exception from the callback,
  * is reported to OpenSSL as a failure. */
 static int pem_passwd_cb(char *buf, int size, int rwflag, void *userdata) {

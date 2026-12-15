@@ -410,9 +410,25 @@ module Runtime_lock_base = struct
   external get_error : socket -> int -> ssl_error = "ocaml_ssl_get_error_code"
   [@@noalloc]
 
+  external has_alpn_select_callback : socket -> bool
+    = "ocaml_ssl_has_alpn_select_callback"
+  [@@noalloc]
+
+  (* An ALPN select callback runs OCaml code, which cannot run while OpenSSL
+     is called with the runtime lock held: a handshake would wait for ever.
+     Each function refuses at once, since a TLS 1.2 renegotiation may run the
+     callback in a read or a write too. *)
+  let check_context name socket =
+    if has_alpn_select_callback socket then
+      invalid_arg
+        (name
+       ^ ": the context has an ALPN select callback, which cannot run under \
+          Ssl.Runtime_lock")
+
   external connect : socket -> int = "ocaml_ssl_connect_blocking" [@@noalloc]
 
   let connect socket =
+    check_context "Ssl.Runtime_lock.connect" socket;
     let ret = connect socket in
     (* From https://www.openssl.org/docs/man1.1.1/man3/SSL_connect.html:
 
@@ -432,6 +448,7 @@ module Runtime_lock_base = struct
   external accept : socket -> int = "ocaml_ssl_accept_blocking" [@@noalloc]
 
   let accept socket =
+    check_context "Ssl.Runtime_lock.accept" socket;
     let ret = accept socket in
     (* From https://www.openssl.org/docs/man1.1.1/man3/SSL_accept.html:
 
@@ -453,6 +470,7 @@ module Runtime_lock_base = struct
   [@@noalloc]
 
   let write socket buffer start length =
+    check_context "Ssl.Runtime_lock.write" socket;
     check_bounds "Ssl.Runtime_lock.write" ~size:(Bytes.length buffer) start
       length;
     let ret = write socket buffer start length in
@@ -475,6 +493,7 @@ module Runtime_lock_base = struct
   [@@noalloc]
 
   let write_substring socket buffer start length =
+    check_context "Ssl.Runtime_lock.write_substring" socket;
     check_bounds "Ssl.Runtime_lock.write_substring" ~size:(String.length buffer)
       start length;
     let ret = write_substring socket buffer start length in
@@ -488,6 +507,7 @@ module Runtime_lock_base = struct
   [@@noalloc]
 
   let write_bigarray socket buffer start length =
+    check_context "Ssl.Runtime_lock.write_bigarray" socket;
     check_bounds "Ssl.Runtime_lock.write_bigarray"
       ~size:(Bigarray.Array1.dim buffer)
       start length;
@@ -502,6 +522,7 @@ module Runtime_lock_base = struct
   [@@noalloc]
 
   let read socket buffer start length =
+    check_context "Ssl.Runtime_lock.read" socket;
     check_bounds "Ssl.Runtime_lock.read" ~size:(Bytes.length buffer) start
       length;
     let ret = read socket buffer start length in
@@ -524,6 +545,7 @@ module Runtime_lock_base = struct
   [@@noalloc]
 
   let read_into_bigarray socket buffer start length =
+    check_context "Ssl.Runtime_lock.read_into_bigarray" socket;
     check_bounds "Ssl.Runtime_lock.read_into_bigarray"
       ~size:(Bigarray.Array1.dim buffer)
       start length;
@@ -536,6 +558,7 @@ module Runtime_lock_base = struct
   external flush : socket -> int = "ocaml_ssl_flush_blocking" [@@noalloc]
 
   let flush socket =
+    check_context "Ssl.Runtime_lock.flush" socket;
     let ret = flush socket in
     (* From https://www.openssl.org/docs/man1.1.1/man3/BIO_flush.html:
 
@@ -551,6 +574,7 @@ module Runtime_lock_base = struct
   [@@noalloc]
 
   let ssl_shutdown socket =
+    check_context "Ssl.Runtime_lock.ssl_shutdown" socket;
     let ret = ssl_shutdown socket in
     if ret < 0 then (
       let err = get_error socket ret in
