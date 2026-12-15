@@ -335,6 +335,26 @@ external set_session : socket -> session -> unit = "ocaml_ssl_set_session"
 external session_reused : socket -> bool = "ocaml_ssl_session_reused"
 external session_id : session -> string = "ocaml_ssl_session_id"
 
+external set_session_callback : socket -> (session -> unit) -> unit
+  = "ocaml_ssl_set_session_callback"
+
+external pending_sessions : socket -> bool = "ocaml_ssl_pending_sessions"
+[@@noalloc]
+
+external take_pending_session : socket -> ((session -> unit) * session) option
+  = "ocaml_ssl_take_pending_session"
+
+(* The sessions that OpenSSL made during the last call, given to the socket's
+   function (see ocaml_ssl_set_session_callback). An exception from it would
+   lose the result of the call: it is ignored. *)
+let rec give_sessions socket =
+  if pending_sessions socket then (
+    match take_pending_session socket with
+      | Some (f, session) ->
+          (try f session with _ -> ());
+          give_sessions socket
+      | None -> ())
+
 external session_is_resumable : session -> bool
   = "ocaml_ssl_session_is_resumable"
 
@@ -542,6 +562,94 @@ end
    Ssl_base *)
 module Make (Ssl_base : Ssl_base) = struct
   include Ssl_base
+
+  (* Each call into OpenSSL may make sessions: they are given after it,
+     also when it raises. On a non-blocking socket, a read that takes the
+     server's TLS 1.3 tickets, and finds no data after them, raises
+     [Read_error Error_want_read]. *)
+  let connect socket =
+    match connect socket with
+      | () -> give_sessions socket
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let accept socket =
+    match accept socket with
+      | () -> give_sessions socket
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let ssl_shutdown socket =
+    match ssl_shutdown socket with
+      | r ->
+          give_sessions socket;
+          r
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let flush socket =
+    match flush socket with
+      | () -> give_sessions socket
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let read socket buffer start length =
+    match read socket buffer start length with
+      | n ->
+          give_sessions socket;
+          n
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let read_into_bigarray socket buffer start length =
+    match read_into_bigarray socket buffer start length with
+      | n ->
+          give_sessions socket;
+          n
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let write socket buffer start length =
+    match write socket buffer start length with
+      | n ->
+          give_sessions socket;
+          n
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let write_substring socket buffer start length =
+    match write_substring socket buffer start length with
+      | n ->
+          give_sessions socket;
+          n
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
+
+  let write_bigarray socket buffer start length =
+    match write_bigarray socket buffer start length with
+      | n ->
+          give_sessions socket;
+          n
+      | exception e ->
+          let bt = Printexc.get_raw_backtrace () in
+          give_sessions socket;
+          Printexc.raise_with_backtrace e bt
 
   let open_connection_with_context context sockaddr =
     let domain = Unix.domain_of_sockaddr sockaddr in

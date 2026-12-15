@@ -28,6 +28,9 @@ Unreleased
    whether the session can be resumed: with TLS 1.3, only once the server's
    ticket has been read, after the handshake. `Ssl.session_id` tells a new
    session from the one a connection resumed.
+-  `Ssl.set_session_callback` gives each new session of a client socket as it
+   is made, as OpenSSL recommends: with TLS 1.3, a server may send several
+   tickets for one connection, and `Ssl.get_session` gives only the last one.
 
 0.8.1 (2026-11-01)
 =====

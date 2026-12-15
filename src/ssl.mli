@@ -547,7 +547,11 @@ val get_negotiated_alpn_protocol : socket -> string option
     1.3, the server sends its tickets after the handshake, so the session of a
     connection can be resumed only once the client has read some data from it:
     {!session_is_resumable} tells. A session should be used for one connection
-    only, and only to the same server. *)
+    only, and only to the same server.
+
+    With TLS 1.3, a server may also send several tickets for one connection, and
+    {!get_session} gives only the last one received: {!set_session_callback}
+    gives each new session as it arrives, which is what OpenSSL recommends. *)
 
 (** A session, kept from a connection to resume it later. *)
 type session
@@ -573,6 +577,24 @@ val session_is_resumable : session -> bool
     and got no new ticket gives back, with {!get_session}, a session with the
     identifier of the one it resumed. *)
 val session_id : session -> string
+
+(** [set_session_callback socket f] calls [f] with each new session of [socket],
+    one that can be resumed: during the handshake with TLS 1.2, and with TLS 1.3
+    when a ticket from the server is read, which may be several times for one
+    connection. A resumed connection makes no new session unless the server
+    sends a new ticket. It must be called before {!connect}.
+
+    [f] is called by the function of this module that read the session, such as
+    {!read}, after OpenSSL returns; an exception from [f] is ignored. [f] stays
+    alive as long as the socket. It should not hold the socket itself, which
+    would then never be freed.
+
+    It turns on the client side of the socket's context's session cache, without
+    its internal store (OpenSSL's [SSL_SESS_CACHE_CLIENT] and
+    [SSL_SESS_CACHE_NO_INTERNAL_STORE]), and so is meant for client contexts: on
+    a context that also accepts connections, the internal store of server
+    sessions is turned off too. *)
+val set_session_callback : socket -> (session -> unit) -> unit
 
 (** Check the result of the verification of the X509 certificate presented by
     the peer, if any. Raises a [verify_error] on failure.

@@ -124,13 +124,15 @@ let session_server protocol n =
   (server, Unix.getsockname listener)
 
 (* A connection to [addr], with [session] offered if given: whether it
-   resumed a session, and its own session, once it read the answer. *)
-let session_client protocol addr session =
+   resumed a session, and its own session, once it read the answer. With
+   [on_session], the socket gives its new sessions to it. *)
+let session_client ?on_session protocol addr session =
   let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   Unix.connect sock addr;
   let ssl =
     Ssl.embed_socket sock (Ssl.create_context protocol Client_context)
   in
+  Option.iter (Ssl.set_session_callback ssl) on_session;
   Option.iter (Ssl.set_session ssl) session;
   Ssl.connect ssl;
   (* TLS 1.3: the ticket comes after the handshake, and is read with the
@@ -164,6 +166,108 @@ let test_session_resumption protocol () =
   check bool "third connection, without the session" false reused;
   Thread.join server
 
+(* The sessions that the callback gets, connection by connection: OpenSSL's
+   server gives two tickets with TLS 1.3, one after a resumption, and with TLS
+   1.2 one session, which a resumption keeps. *)
+let test_session_callback protocol () =
+  let server, addr = session_server protocol 3 in
+  let sessions = ref [] in
+  let on_session s = sessions := s :: !sessions in
+  let reused, _ = session_client ~on_session protocol addr None in
+  check bool "first connection, not resumed" false reused;
+  let first = List.rev !sessions in
+  check int "sessions of the first connection"
+    (if protocol = TLSv1_3 then 2 else 1)
+    (List.length first);
+  List.iter
+    (fun s -> check bool "each resumable" true (Ssl.session_is_resumable s))
+    first;
+  if protocol = TLSv1_3 then
+    check bool "two different sessions" true
+      (Ssl.session_id (List.nth first 0) <> Ssl.session_id (List.nth first 1));
+  sessions := [];
+  let reused, _ =
+    session_client ~on_session protocol addr (Some (List.hd first))
+  in
+  check bool "second connection, resumed with the first session" true reused;
+  check int "sessions of the resumed connection"
+    (if protocol = TLSv1_3 then 1 else 0)
+    (List.length !sessions);
+  (match (protocol, first) with
+    | TLSv1_3, [_; other] ->
+        let reused, _ = session_client protocol addr (Some other) in
+        check bool "third connection, resumed with the other session" true
+          reused
+    | _ -> ignore (session_client protocol addr None : bool * _));
+  Thread.join server
+
+let test_session_callback_raises () =
+  let server, addr = session_server TLSv1_3 1 in
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.connect sock addr;
+  let ssl = Ssl.embed_socket sock (Ssl.create_context TLSv1_3 Client_context) in
+  let calls = ref 0 in
+  Ssl.set_session_callback ssl (fun _ ->
+      incr calls;
+      failwith "on_session");
+  Ssl.connect ssl;
+  ignore (Ssl.write_substring ssl "ping\n" 0 5 : int);
+  let buf = Bytes.create 16 in
+  check int "the read returns the answer" 4 (Ssl.read ssl buf 0 16);
+  check int "each session given" 2 !calls;
+  Unix.close sock;
+  Thread.join server
+
+(* On a non-blocking socket, the server's TLS 1.3 tickets arrive before any
+   data: the read that takes them raises [Error_want_read], and the sessions
+   are given all the same. *)
+let test_session_callback_want_read () =
+  let server, addr = session_server TLSv1_3 1 in
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.connect sock addr;
+  let ssl = Ssl.embed_socket sock (Ssl.create_context TLSv1_3 Client_context) in
+  let sessions = ref 0 in
+  Ssl.set_session_callback ssl (fun _ -> incr sessions);
+  Ssl.connect ssl;
+  Unix.set_nonblock sock;
+  (* The server answers only once the client wrote: until then, each read
+     finds tickets or nothing. *)
+  let buf = Bytes.create 16 in
+  let deadline = Unix.gettimeofday () +. 5. in
+  while !sessions < 2 && Unix.gettimeofday () < deadline do
+    ignore (Unix.select [sock] [] [] 0.5 : _ * _ * _);
+    match Ssl.read ssl buf 0 16 with
+      | n -> Alcotest.failf "the read returned %d bytes" n
+      | exception Ssl.Read_error Error_want_read -> ()
+  done;
+  check int "the sessions, given by reads that raised" 2 !sessions;
+  Unix.clear_nonblock sock;
+  ignore (Ssl.write_substring ssl "ping\n" 0 5 : int);
+  check int "the read returns the answer" 4 (Ssl.read ssl buf 0 16);
+  Unix.close sock;
+  Thread.join server
+
+(* Sockets with a callback, freed by the garbage collector: their callbacks
+   are released with them. *)
+let test_session_callback_freed () =
+  let context = Ssl.create_context TLSv1_3 Client_context in
+  let released = ref 0 in
+  let set () =
+    let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    let ssl = Ssl.embed_socket sock context in
+    let f = ref (fun (_ : Ssl.session) -> ()) in
+    Gc.finalise (fun _ -> incr released) f;
+    Ssl.set_session_callback ssl (fun s -> !f s);
+    Unix.close sock
+  in
+  for _ = 1 to 100 do
+    set ()
+  done;
+  Gc.full_major ();
+  Gc.full_major ();
+  Gc.full_major ();
+  check bool "the callbacks of freed sockets released" true (!released >= 100)
+
 let () =
   Alcotest.run "Ssl socket functions"
     [
@@ -180,5 +284,15 @@ let () =
             (test_session_resumption TLSv1_3);
           test_case "Session resumption, TLS 1.2" `Quick
             (test_session_resumption TLSv1_2);
+          test_case "Session callback, TLS 1.3" `Quick
+            (test_session_callback TLSv1_3);
+          test_case "Session callback, TLS 1.2" `Quick
+            (test_session_callback TLSv1_2);
+          test_case "Session callback raising" `Quick
+            test_session_callback_raises;
+          test_case "Session callback, non-blocking read" `Quick
+            test_session_callback_want_read;
+          test_case "Session callbacks of freed sockets" `Quick
+            test_session_callback_freed;
         ] );
     ]
