@@ -539,6 +539,66 @@ val set_alpn_protos : socket -> string list -> unit
 (** Get the negotiated protocol from the connection. *)
 val get_negotiated_alpn_protocol : socket -> string option
 
+(** {3 Session resumption}
+
+    A client resumes a session by giving the session of an earlier connection to
+    the next one, before its handshake: the server then skips its certificate
+    and most of the handshake's work, if it still knows the session. With TLS
+    1.3, the server sends its tickets after the handshake, so the session of a
+    connection can be resumed only once the client has read some data from it:
+    {!session_is_resumable} tells. A session should be used for one connection
+    only, and only to the same server.
+
+    With TLS 1.3, a server may also send several tickets for one connection, and
+    {!get_session} gives only the last one received: {!set_session_callback}
+    gives each new session as it arrives, which is what OpenSSL recommends. *)
+
+(** A session, kept from a connection to resume it later. *)
+type session
+
+(** The session of a connection, if any. *)
+val get_session : socket -> session option
+
+(** [set_session socket session] offers [session] in [socket]'s handshake, to
+    resume it. It must be called before {!connect}.
+
+    @raise Invalid_argument
+      if the handshake has started, or if OpenSSL refuses the session. *)
+val set_session : socket -> session -> unit
+
+(** Whether the handshake of the socket resumed a session. *)
+val session_reused : socket -> bool
+
+(** Whether a session can be resumed: with TLS 1.3, once the server's ticket has
+    arrived. *)
+val session_is_resumable : session -> bool
+
+(** The session's identifier. With TLS 1.3, each ticket from the server makes a
+    session with an identifier of its own: a connection that resumed a session
+    and got no new ticket gives back, with {!get_session}, a session with the
+    identifier of the one it resumed. *)
+val session_id : session -> string
+
+(** [set_session_callback socket f] calls [f] with each new session of [socket],
+    one that can be resumed: during the handshake with TLS 1.2, and with TLS 1.3
+    when a ticket from the server is read, which may be several times for one
+    connection. A resumed connection makes no new session unless the server
+    sends a new ticket. It must be called before {!connect}.
+
+    [f] is called by the function of this module that read the session, such as
+    {!read}, after OpenSSL returns; an exception from [f] is ignored. Until
+    then, the sessions wait, four at most: a server that sends more tickets
+    within one call, such as a {!read} that waits for data, has the others
+    dropped. [f] stays alive as long as the socket. It should not hold the
+    socket itself, which would then never be freed.
+
+    It turns on the client side of the socket's context's session cache, without
+    its internal store (OpenSSL's [SSL_SESS_CACHE_CLIENT] and
+    [SSL_SESS_CACHE_NO_INTERNAL_STORE]), and so is meant for client contexts: on
+    a context that also accepts connections, the internal store of server
+    sessions is turned off too. *)
+val set_session_callback : socket -> (session -> unit) -> unit
+
 (** Check the result of the verification of the X509 certificate presented by
     the peer, if any. Raises a [verify_error] on failure.
 
