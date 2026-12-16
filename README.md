@@ -12,6 +12,7 @@ descriptors, using the system's OpenSSL.
 * [API documentation](https://savonet.github.io/ocaml-ssl/ssl/Ssl/index.html)
 * [Changelog](CHANGES.md)
 * [Bug reports](https://github.com/savonet/ocaml-ssl/issues)
+* [Security policy and model](SECURITY.md)
 
 Installation
 ------------

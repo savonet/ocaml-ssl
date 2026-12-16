@@ -11,6 +11,8 @@ Unreleased
    callback. `Ssl.Runtime_lock.accept` and `Ssl.Runtime_lock.connect` release
    the runtime lock during the handshake, like `Ssl.accept` and `Ssl.connect`,
    so that callbacks running OCaml code can take it.
+-  Add `SECURITY.md`: how to report a vulnerability, what ocaml-ssl guarantees
+   about peer input and API misuse, and what the program is responsible for.
 
 0.8.1 (2026-11-01)
 =====
