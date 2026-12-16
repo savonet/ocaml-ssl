@@ -16,6 +16,12 @@ Unreleased
 -  `Ssl.embed_socket` no longer crashes the program later when it raises
    `Invalid_socket` or `Handler_error`: the socket block it had allocated was
    finalized with an uninitialized pointer, which it passed to `SSL_free`.
+-  Document what the program is responsible for: peer verification is off by
+   default and `open_connection` checks no name, `verify` passes without a peer
+   certificate, `get_subject` and `get_issuer` are display strings,
+   `input_string` has no size limit, and a socket is used from one thread at a
+   time without owning its file descriptor. A host or IP address mismatch
+   raises `Error_v_application_verification`.
 
 0.8.1 (2026-11-01)
 =====
