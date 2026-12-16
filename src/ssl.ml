@@ -19,7 +19,7 @@
 type version = {
   major : int;  (** major version *)
   minor : int;  (** minor version *)
-  patch : int;  (** patch number (fix + patch in version < 3.0) *)
+  patch : int;  (** patch number *)
 }
 
 external get_version : unit -> version = "ocaml_ssl_get_version"

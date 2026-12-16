@@ -20,7 +20,7 @@ Installation
 opam install ssl
 ```
 
-This requires OCaml 4.14 or later and OpenSSL 1.1.0 or later. opam installs
+This requires OCaml 4.14 or later and OpenSSL 3.0 or later. opam installs
 the OpenSSL development files through the `conf-libssl` package.
 
 Then add `ssl` to the `libraries` field of your `dune` file.
@@ -86,7 +86,7 @@ See [`examples`](examples) for complete programs, including ALPN negotiation.
 
 ### Threads
 
-The library is thread-safe: OpenSSL 1.1.0 and later is thread-safe on its own.
+The library is thread-safe: OpenSSL is thread-safe on its own.
 `Ssl_threads.init` and the `thread_safe` argument of `Ssl.init` do nothing and
 are kept for compatibility.
 

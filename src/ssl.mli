@@ -23,7 +23,6 @@
 
 (** {1 OpenSSL version} *)
 
-(** in version prior to 3.0, details are dropped: 1.1.1n = 1.1.1f *)
 type version = {
   major : int;  (** major version *)
   minor : int;  (** minor version *)

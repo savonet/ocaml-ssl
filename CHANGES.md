@@ -4,6 +4,9 @@ Unreleased
 -  `Ssl.set_read_ahead` lets the sockets of a context read as many bytes as
    the network has, rather than one record at a time: a record then takes one
    system call rather than two.
+-  Require OpenSSL 3.0 or later. OpenSSL 1.1.1 has had no public security
+   fixes since September 2023. Building against an older version fails with
+   an error.
 
 0.8.1 (2026-11-01)
 =====
