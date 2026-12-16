@@ -1419,8 +1419,6 @@ CAMLprim value ocaml_ssl_embed_socket(value socket_, value context) {
   SSL_CTX *ctx = Ctx_val(context);
   SSL *ssl;
 
-  block = caml_alloc_custom(&socket_ops, sizeof(SSL *), 0, 1);
-
   if (socket < 0)
     caml_raise_constant(*caml_named_value("ssl_exn_invalid_socket"));
   caml_release_runtime_system();
@@ -1431,6 +1429,9 @@ CAMLprim value ocaml_ssl_embed_socket(value socket_, value context) {
   }
   SSL_set_fd(ssl, socket);
   caml_acquire_runtime_system();
+
+  /* Allocated last: its finalizer frees whatever pointer the block holds. */
+  block = caml_alloc_custom(&socket_ops, sizeof(SSL *), 0, 1);
   SSL_val(block) = ssl;
 
   CAMLreturn(block);
