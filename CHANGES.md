@@ -1,3 +1,10 @@
+Unreleased
+=====
+
+-  `Ssl.set_read_ahead` lets the sockets of a context read as many bytes as
+   the network has, rather than one record at a time: a record then takes one
+   system call rather than two.
+
 0.8.1 (2026-11-01)
 =====
 

@@ -384,6 +384,15 @@ val set_verify : context -> verify_mode list -> verify_callback option -> unit
     allowed. *)
 val set_verify_depth : context -> int -> unit
 
+(** [set_read_ahead ctx true] lets the sockets of [ctx] read as many bytes as
+    the network has, and keep those that the next records need, rather than the
+    bytes of one record at a time: a record then takes one system call rather
+    than two. A socket may then hold bytes that are not read yet while its file
+    descriptor is not readable: a program should call {!read} until it needs
+    more bytes (with a non-blocking socket, until it fails with
+    [Error_want_read]) before it waits for the descriptor. Off by default. *)
+val set_read_ahead : context -> bool -> unit
+
 (** Set the list of supported ALPN protocols for negotiation to the context.
 
     @raise Invalid_argument

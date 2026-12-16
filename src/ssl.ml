@@ -277,6 +277,9 @@ external set_verify :
 external set_verify_depth : context -> int -> unit
   = "ocaml_ssl_ctx_set_verify_depth"
 
+external set_read_ahead : context -> bool -> unit
+  = "ocaml_ssl_ctx_set_read_ahead"
+
 external set_client_CA_list_from_file : context -> string -> unit
   = "ocaml_ssl_ctx_set_client_CA_list_from_file"
 

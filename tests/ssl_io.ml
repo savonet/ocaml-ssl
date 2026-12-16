@@ -148,6 +148,59 @@ let test_read_short_does_not_clobber_tail () =
       (Bytes.sub_string read_buf 1 (io_size - 1))
   done
 
+(* With read-ahead, a socket keeps the bytes it read past the record it
+   returns: they come out of the following reads, intact and in order. The
+   client reads from a non-blocking socket, and waits for the socket only
+   when a read fails with [Error_want_read]. *)
+let test_read_ahead () =
+  let records =
+    List.init 40 (fun i ->
+        String.make (1 + (i * 97 mod 2000)) (Char.chr (65 + (i mod 26))))
+  in
+  let expected = String.concat "" records in
+  let listener = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.bind listener (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+  Unix.listen listener 1;
+  let server_context = Ssl.create_context TLSv1_3 Server_context in
+  Ssl.use_certificate server_context "server.pem" "server.key";
+  let server =
+    Thread.create
+      (fun () ->
+        let sock, _ = Unix.accept listener in
+        let ssl = Ssl.embed_socket sock server_context in
+        Ssl.accept ssl;
+        List.iter
+          (fun r -> ignore (Ssl.write_substring ssl r 0 (String.length r)))
+          records;
+        (* Waits for the client's byte, so that the connection stays open
+           while the client reads. *)
+        ignore (Ssl.read ssl (Bytes.create 1) 0 1);
+        ignore (Ssl.close_notify ssl : bool);
+        Unix.close sock)
+      ()
+  in
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.connect sock (Unix.getsockname listener);
+  let context = Ssl.create_context TLSv1_3 Client_context in
+  Ssl.set_read_ahead context true;
+  let ssl = Ssl.embed_socket sock context in
+  Ssl.connect ssl;
+  Unix.set_nonblock sock;
+  let received = Buffer.create (String.length expected) in
+  let buf = Bytes.create 100 in
+  while Buffer.length received < String.length expected do
+    match Ssl.read ssl buf 0 (Bytes.length buf) with
+      | n -> Buffer.add_subbytes received buf 0 n
+      | exception Ssl.Read_error Error_want_read ->
+          ignore (Unix.select [sock] [] [] (-1.))
+  done;
+  Unix.clear_nonblock sock;
+  ignore (Ssl.write_substring ssl "x" 0 1);
+  Thread.join server;
+  Unix.close sock;
+  Unix.close listener;
+  check string "bytes received" expected (Buffer.contents received)
+
 let () =
   run "Ssl io functions"
     [
@@ -161,5 +214,6 @@ let () =
           test_case "Input string" `Quick test_input_string;
           test_case "Short read preserves tail" `Quick
             test_read_short_does_not_clobber_tail;
+          test_case "Read ahead" `Quick test_read_ahead;
         ] );
     ]
