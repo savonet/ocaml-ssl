@@ -740,9 +740,7 @@ CAMLprim value ocaml_ssl_ctx_set_read_ahead(value context, value vyes) {
   SSL_CTX *ctx = Ctx_val(context);
   int yes = Bool_val(vyes);
 
-  caml_release_runtime_system();
   SSL_CTX_set_read_ahead(ctx, yes);
-  caml_acquire_runtime_system();
 
   CAMLreturn(Val_unit);
 }
