@@ -413,43 +413,10 @@ module Runtime_lock_base = struct
   external get_error : socket -> int -> ssl_error = "ocaml_ssl_get_error_code"
   [@@noalloc]
 
-  external connect : socket -> int = "ocaml_ssl_connect_blocking" [@@noalloc]
-
-  let connect socket =
-    let ret = connect socket in
-    (* From https://www.openssl.org/docs/man1.1.1/man3/SSL_connect.html:
-
-       RETURN VALUES
-
-       0 The TLS/SSL handshake was not successful [...]. Call SSL_get_error()
-       with the return value ret to find out the reason.
-
-       1 The TLS/SSL handshake was successfully completed [...].
-
-       <0 The TLS/SSL handshake was not successful [...]. Call SSL_get_error()
-       with the return value ret to find out the reason. *)
-    if ret <> 1 then (
-      let err = get_error socket ret in
-      raise (Connection_error err))
-
-  external accept : socket -> int = "ocaml_ssl_accept_blocking" [@@noalloc]
-
-  let accept socket =
-    let ret = accept socket in
-    (* From https://www.openssl.org/docs/man1.1.1/man3/SSL_accept.html:
-
-       RETURN VALUES
-
-       0 The TLS/SSL handshake was not successful [...]. Call SSL_get_error()
-       with the return value ret to find out the reason.
-
-       1 The TLS/SSL handshake was successfully completed [...].
-
-       <0 The TLS/SSL handshake was not successful [...]. Call SSL_get_error()
-       with the return value ret to find out the reason. *)
-    if ret <> 1 then (
-      let err = get_error socket ret in
-      raise (Accept_error err))
+  (* A handshake runs callbacks that call OCaml code, such as the ALPN select
+     callback, so it releases the lock like [Ssl.accept]. *)
+  external connect : socket -> unit = "ocaml_ssl_connect"
+  external accept : socket -> unit = "ocaml_ssl_accept"
 
   external write : socket -> Bytes.t -> int -> int -> int
     = "ocaml_ssl_write_blocking"

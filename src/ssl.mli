@@ -639,7 +639,11 @@ val output_int : socket -> int -> unit
 
     It works well with non blocking sockets where the usual semantics apply,
     i.e. handling of `EWOULDBLOCK`, `EGAIN`, etc. Additionally, the functions in
-    this module don't perform a copy of application data buffers. *)
+    this module don't perform a copy of application data buffers.
+
+    [connect] and [accept] release the lock like their [Ssl] counterparts: the
+    handshake may run callbacks that call OCaml code, such as the one given to
+    {!set_context_alpn_select_callback}. *)
 module Runtime_lock : sig
   (** Connect an SSL socket. *)
   val connect : socket -> unit

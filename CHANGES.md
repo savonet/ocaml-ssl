@@ -7,6 +7,10 @@ Unreleased
 -  Require OpenSSL 3.0 or later. OpenSSL 1.1.1 has had no public security
    fixes since September 2023. Building against an older version fails with
    an error.
+-  `Ssl.Runtime_lock.accept` no longer hangs on a context with an ALPN select
+   callback. `Ssl.Runtime_lock.accept` and `Ssl.Runtime_lock.connect` release
+   the runtime lock during the handshake, like `Ssl.accept` and `Ssl.connect`,
+   so that callbacks running OCaml code can take it.
 
 0.8.1 (2026-11-01)
 =====

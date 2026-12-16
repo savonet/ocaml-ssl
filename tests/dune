@@ -50,3 +50,11 @@
   ca.key)
  (enabled_if
   (<> %{system} "macosx")))
+
+(test
+ (name ssl_runtime_lock_alpn)
+ (modules ssl_runtime_lock_alpn)
+ (libraries ssl alcotest threads.posix unix)
+ (deps server.pem server.key)
+ (enabled_if
+  (<> %{system} "macosx")))

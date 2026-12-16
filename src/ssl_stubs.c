@@ -1512,16 +1512,6 @@ CAMLprim value ocaml_ssl_connect(value socket) {
   CAMLreturn(Val_unit);
 }
 
-CAMLprim value ocaml_ssl_connect_blocking(value socket) {
-  CAMLparam1(socket);
-  int ret;
-  SSL *ssl = SSL_val(socket);
-
-  ERR_clear_error();
-  ret = SSL_connect(ssl);
-  CAMLreturn(Val_int(ret));
-}
-
 CAMLprim value ocaml_ssl_verify(value socket) {
   CAMLparam1(socket);
   SSL *ssl = SSL_val(socket);
@@ -1781,17 +1771,6 @@ CAMLprim value ocaml_ssl_accept(value socket) {
                         Val_int(err));
 
   CAMLreturn(Val_unit);
-}
-
-CAMLprim value ocaml_ssl_accept_blocking(value socket) {
-  CAMLparam1(socket);
-  SSL *ssl = SSL_val(socket);
-
-  int ret;
-  ERR_clear_error();
-  ret = SSL_accept(ssl);
-
-  CAMLreturn(Val_int(ret));
 }
 
 CAMLprim value ocaml_ssl_flush(value socket) {
