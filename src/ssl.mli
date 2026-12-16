@@ -562,7 +562,8 @@ val get_session : socket -> session option
 (** [set_session socket session] offers [session] in [socket]'s handshake, to
     resume it. It must be called before {!connect}.
 
-    @raise Invalid_argument if OpenSSL refuses the session. *)
+    @raise Invalid_argument
+      if the handshake has started, or if OpenSSL refuses the session. *)
 val set_session : socket -> session -> unit
 
 (** Whether the handshake of the socket resumed a session. *)
@@ -585,9 +586,11 @@ val session_id : session -> string
     sends a new ticket. It must be called before {!connect}.
 
     [f] is called by the function of this module that read the session, such as
-    {!read}, after OpenSSL returns; an exception from [f] is ignored. [f] stays
-    alive as long as the socket. It should not hold the socket itself, which
-    would then never be freed.
+    {!read}, after OpenSSL returns; an exception from [f] is ignored. Until
+    then, the sessions wait, four at most: a server that sends more tickets
+    within one call, such as a {!read} that waits for data, has the others
+    dropped. [f] stays alive as long as the socket. It should not hold the
+    socket itself, which would then never be freed.
 
     It turns on the client side of the socket's context's session cache, without
     its internal store (OpenSSL's [SSL_SESS_CACHE_CLIENT] and

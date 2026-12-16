@@ -1511,6 +1511,7 @@ CAMLprim value ocaml_ssl_get_negotiated_alpn_protocol(value socket) {
 #define Session_val(v) (*((SSL_SESSION **)Data_custom_val(v)))
 
 static void finalize_session(value block) {
+  /* SSL_SESSION_free(NULL) does nothing. */
   SSL_SESSION *session = Session_val(block);
   SSL_SESSION_free(session);
 }
@@ -1546,8 +1547,14 @@ CAMLprim value ocaml_ssl_set_session(value socket, value session) {
   int ret;
 
   caml_release_runtime_system();
-  /* SSL_set_session takes a reference of its own. */
-  ret = SSL_set_session(ssl, sess);
+  /* SSL_set_session does not check the connection's state: after the
+   * handshake, it would replace the session of the live connection, whose
+   * peer certificate would then be the session's. */
+  if (!SSL_in_before(ssl))
+    ret = 0;
+  else
+    /* SSL_set_session takes a reference of its own. */
+    ret = SSL_set_session(ssl, sess);
   caml_acquire_runtime_system();
 
   if (ret != 1)
@@ -1583,7 +1590,14 @@ struct pending_session {
 struct session_callback {
   value callback; /* a generational global root */
   struct pending_session *first, *last;
+  int count; /* the sessions queued */
 };
+
+/* The sessions queued for a socket at most. A blocking SSL_read reads on
+ * until application data comes, and a server could send tickets without end
+ * in the meantime: past this, new sessions are dropped. OpenSSL servers send
+ * two tickets after a full handshake, and one after a resumption. */
+#define MAX_PENDING_SESSIONS 4
 
 static void free_session_callback(void *parent, void *ptr,
                                   CRYPTO_EX_DATA *ad, int idx, long argl,
@@ -1612,7 +1626,7 @@ static int new_session_cb(SSL *ssl, SSL_SESSION *session) {
   if (session_callback_index < 0)
     return 0;
   state = SSL_get_ex_data(ssl, session_callback_index);
-  if (state == NULL)
+  if (state == NULL || state->count >= MAX_PENDING_SESSIONS)
     return 0;
   p = malloc(sizeof(struct pending_session));
   if (p == NULL)
@@ -1625,6 +1639,7 @@ static int new_session_cb(SSL *ssl, SSL_SESSION *session) {
   else
     state->last->next = p;
   state->last = p;
+  state->count++;
   return 1;
 }
 
@@ -1647,6 +1662,7 @@ CAMLprim value ocaml_ssl_set_session_callback(value socket, value callback) {
       caml_raise_out_of_memory();
     state->callback = callback;
     state->first = state->last = NULL;
+    state->count = 0;
     caml_register_generational_global_root(&state->callback);
     if (!SSL_set_ex_data(ssl, session_callback_index, state)) {
       caml_remove_generational_global_root(&state->callback);
@@ -1690,12 +1706,15 @@ CAMLprim value ocaml_ssl_take_pending_session(value socket) {
   if (state == NULL || state->first == NULL)
     CAMLreturn(Val_none);
   p = state->first;
-  /* Allocate first: an exception leaves the session queued. */
+  /* Allocate first: an exception leaves the session queued. The block is
+   * empty until then, which its finalizer allows. */
   block = caml_alloc_custom(&session_ops, sizeof(SSL_SESSION *), 0, 1);
+  Session_val(block) = NULL;
   pair = caml_alloc_tuple(2);
   state->first = p->next;
   if (state->first == NULL)
     state->last = NULL;
+  state->count--;
   Session_val(block) = p->session;
   free(p);
   Store_field(pair, 0, state->callback);

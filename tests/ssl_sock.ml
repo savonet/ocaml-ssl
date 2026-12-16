@@ -247,6 +247,25 @@ let test_session_callback_want_read () =
   Unix.close sock;
   Thread.join server
 
+(* A session offered once the handshake has started is refused: OpenSSL
+   would replace the session of the live connection. *)
+let test_set_session_after_handshake () =
+  let server, addr = session_server TLSv1_3 2 in
+  let _, session = session_client TLSv1_3 addr None in
+  let session = Option.get session in
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.connect sock addr;
+  let ssl = Ssl.embed_socket sock (Ssl.create_context TLSv1_3 Client_context) in
+  Ssl.connect ssl;
+  Alcotest.check_raises "set_session after connect"
+    (Invalid_argument "Ssl.set_session") (fun () -> Ssl.set_session ssl session);
+  ignore (Ssl.write_substring ssl "ping\n" 0 5 : int);
+  let buf = Bytes.create 16 in
+  check int "the connection goes on" 4 (Ssl.read ssl buf 0 16);
+  check bool "not resumed" false (Ssl.session_reused ssl);
+  Unix.close sock;
+  Thread.join server
+
 (* Sockets with a callback, freed by the garbage collector: their callbacks
    are released with them. *)
 let test_session_callback_freed () =
@@ -294,5 +313,7 @@ let () =
             test_session_callback_want_read;
           test_case "Session callbacks of freed sockets" `Quick
             test_session_callback_freed;
+          test_case "Session set after the handshake" `Quick
+            test_set_session_after_handshake;
         ] );
     ]
