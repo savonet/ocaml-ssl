@@ -52,6 +52,10 @@
 #include <openssl/tls1.h>
 #include <openssl/x509v3.h>
 
+#if !defined(OPENSSL_VERSION_MAJOR) || OPENSSL_VERSION_MAJOR < 3
+#error "ocaml-ssl requires OpenSSL 3.0 or later"
+#endif
+
 #ifdef WIN32
 #include <windows.h>
 #endif
@@ -63,15 +67,9 @@ CAMLprim value ocaml_ssl_get_version() {
   CAMLparam0();
   CAMLlocal1(result);
   result = caml_alloc_tuple(3);
-#ifdef OPENSSL_VERSION_MAJOR
   Store_field(result, 0, Val_int(OPENSSL_VERSION_MAJOR));
   Store_field(result, 1, Val_int(OPENSSL_VERSION_MINOR));
   Store_field(result, 2, Val_int(OPENSSL_VERSION_PATCH));
-#else
-  Store_field(result, 0, Val_int((OPENSSL_VERSION_NUMBER >> 28) & 0xF));
-  Store_field(result, 1, Val_int((OPENSSL_VERSION_NUMBER >> 20) & 0xFF));
-  Store_field(result, 2, Val_int((OPENSSL_VERSION_NUMBER >> 12) & 0xFF));
-#endif
   CAMLreturn(result);
 }
 
@@ -163,11 +161,7 @@ CAMLprim value ocaml_ssl_error_struct(value err_func) {
     reasonval = Val_none;
   }
   Store_field(result, 0, Val_int(ERR_GET_LIB(code)));
-#ifdef OPENSSL_VERSION_MAJOR
   Store_field(result, 1, Val_int(ERR_GET_REASON(code)));
-#else
-  Store_field(result, 1, Val_int(ERR_GET_REASON(code) | ERR_GET_FUNC(code)));
-#endif
   Store_field(result, 2, libval);
   Store_field(result, 3, reasonval);
 
@@ -1121,18 +1115,10 @@ CAMLprim value ocaml_ssl_get_cipher_version(value vcipher) {
 
 /* Takes ownership of the parameters. */
 static int set_dh_parameters(SSL_CTX *ctx, EVP_PKEY *parameters) {
-#if OPENSSL_VERSION_MAJOR >= 3
   if (SSL_CTX_set0_tmp_dh_pkey(ctx, parameters) == 1)
     return 1;
   EVP_PKEY_free(parameters);
   return 0;
-#else
-  DH *dh = EVP_PKEY_get1_DH(parameters);
-  int ret = dh != NULL && SSL_CTX_set_tmp_dh(ctx, dh) == 1;
-  DH_free(dh);
-  EVP_PKEY_free(parameters);
-  return ret;
-#endif
 }
 
 CAMLprim value ocaml_ssl_ctx_init_dh_from_file(value context,
@@ -1433,8 +1419,6 @@ CAMLprim value ocaml_ssl_embed_socket(value socket_, value context) {
   SSL_CTX *ctx = Ctx_val(context);
   SSL *ssl;
 
-  block = caml_alloc_custom(&socket_ops, sizeof(SSL *), 0, 1);
-
   if (socket < 0)
     caml_raise_constant(*caml_named_value("ssl_exn_invalid_socket"));
   caml_release_runtime_system();
@@ -1445,6 +1429,9 @@ CAMLprim value ocaml_ssl_embed_socket(value socket_, value context) {
   }
   SSL_set_fd(ssl, socket);
   caml_acquire_runtime_system();
+
+  /* Allocated last: its finalizer frees whatever pointer the block holds. */
+  block = caml_alloc_custom(&socket_ops, sizeof(SSL *), 0, 1);
   SSL_val(block) = ssl;
 
   CAMLreturn(block);
@@ -1524,16 +1511,6 @@ CAMLprim value ocaml_ssl_connect(value socket) {
                         Val_int(err));
 
   CAMLreturn(Val_unit);
-}
-
-CAMLprim value ocaml_ssl_connect_blocking(value socket) {
-  CAMLparam1(socket);
-  int ret;
-  SSL *ssl = SSL_val(socket);
-
-  ERR_clear_error();
-  ret = SSL_connect(ssl);
-  CAMLreturn(Val_int(ret));
 }
 
 CAMLprim value ocaml_ssl_verify(value socket) {
@@ -1795,17 +1772,6 @@ CAMLprim value ocaml_ssl_accept(value socket) {
                         Val_int(err));
 
   CAMLreturn(Val_unit);
-}
-
-CAMLprim value ocaml_ssl_accept_blocking(value socket) {
-  CAMLparam1(socket);
-  SSL *ssl = SSL_val(socket);
-
-  int ret;
-  ERR_clear_error();
-  ret = SSL_accept(ssl);
-
-  CAMLreturn(Val_int(ret));
 }
 
 CAMLprim value ocaml_ssl_flush(value socket) {

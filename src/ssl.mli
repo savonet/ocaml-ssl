@@ -23,7 +23,6 @@
 
 (** {1 OpenSSL version} *)
 
-(** in version prior to 3.0, details are dropped: 1.1.1n = 1.1.1f *)
 type version = {
   major : int;  (** major version *)
   minor : int;  (** minor version *)
@@ -217,7 +216,8 @@ type verify_error =
       (** The current candidate issuer certificate was rejected because its
           keyUsage extension does not permit certificate signing. *)
   | Error_v_application_verification
-      (** An application specific error. Unused. *)
+      (** Any other verification error, such as a host name or IP address that
+          does not match the one given to [set_host] or [set_ip]. *)
 
 (** An error occurred while verifying the certificate. *)
 exception Verify_error of verify_error
@@ -312,7 +312,10 @@ type context_type =
   | Server_context  (** Server connections. *)
   | Both_context  (** Client and server connections. *)
 
-(** Create a context. *)
+(** Create a context.
+
+    A new context does not verify the peer, as in OpenSSL: see {!set_verify} and
+    {!set_host}. *)
 val create_context : protocol -> context_type -> context
 
 (** [set_min_protocol_version ctx proto] sets the minimum supported protocol
@@ -370,7 +373,10 @@ type verify_mode =
     future. *)
 type verify_callback
 
-(** Client's verification callback. Warning: this might change in the future. *)
+(** Client's verification callback. It rejects any verification error, and
+    prints the subject and issuer of each certificate of the chain to standard
+    error unless {!set_client_verify_callback_verbose} is called with [false].
+    Warning: this might change in the future. *)
 val client_verify_callback : verify_callback
 
 (** Set verbosity of {! client_verify_callback } *)
@@ -469,10 +475,12 @@ val write_certificate : string -> certificate -> unit
 (** Get the certificate used by a socket. *)
 val get_certificate : socket -> certificate
 
-(** Get the issuer of a certificate. *)
+(** Get the issuer of a certificate, as a display string. A field value can
+    imitate a field separator in it: never authorize on it. *)
 val get_issuer : certificate -> string
 
-(** Get the subject of a certificate. *)
+(** Get the subject of a certificate, as a display string. A field value can
+    imitate a field separator in it: never authorize on it. *)
 val get_subject : certificate -> string
 
 (** Get the start date of a certificate. *)
@@ -510,7 +518,9 @@ val digest : [ `SHA1 | `SHA256 | `SHA384 ] -> certificate -> string
 
 (** {2 Creating, connecting, closing and configuring sockets} *)
 
-(** Embed a Unix socket into an SSL socket. *)
+(** Embed a Unix socket into an SSL socket. The file descriptor must stay open
+    while the socket is in use, and is not closed with it. Use a socket from one
+    thread at a time. *)
 val embed_socket : Unix.file_descr -> context -> socket
 
 (** Set the hostname the client is attempting to connect to using the Server *
@@ -530,7 +540,10 @@ val set_alpn_protos : socket -> string list -> unit
 val get_negotiated_alpn_protocol : socket -> string option
 
 (** Check the result of the verification of the X509 certificate presented by
-    the peer, if any. Raises a [verify_error] on failure. *)
+    the peer, if any. Raises a [verify_error] on failure.
+
+    It passes when the peer presented no certificate, and checks a name or an
+    address only if {!set_host} or {!set_ip} was called before the handshake. *)
 val verify : socket -> unit
 
 (** Flags to specify how a certificate is matched against a given host name *)
@@ -574,10 +587,13 @@ val connect : socket -> unit
 (** Accept an SSL connection. *)
 val accept : socket -> unit
 
-(** Open an SSL connection. *)
+(** Open an SSL connection. The peer is not verified and no SNI is sent: use
+    {!embed_socket} and {!connect} to configure them first. *)
 val open_connection : protocol -> Unix.sockaddr -> socket
 
-(** Open an SSL connection with the specified context. *)
+(** Open an SSL connection with the specified context. No name or address is
+    checked and no SNI is sent: use {!embed_socket} and {!connect} to configure
+    them first. *)
 val open_connection_with_context : context -> Unix.sockaddr -> socket
 
 (** Send close notify to the peer. This is SSL_shutdown(3). * returns [true] if
@@ -610,12 +626,13 @@ val write : socket -> Bytes.t -> int -> int -> int
 val write_substring : socket -> string -> int -> int -> int
 
 (** [write_bigarray sock ba off len] sends data over a connected SSL socket.
-    This function releases the runtime while the read takes place. *)
+    This function releases the runtime while the write takes place. *)
 val write_bigarray : socket -> bigarray -> int -> int -> int
 
 (** {3 High-level communication functions} *)
 
-(** Read from an SSL socket until the peer closes the connection. *)
+(** Read from an SSL socket until the peer closes the connection, without a size
+    limit. *)
 val input_string : socket -> string
 
 (** Write a string on an SSL socket. *)
@@ -640,7 +657,11 @@ val output_int : socket -> int -> unit
 
     It works well with non blocking sockets where the usual semantics apply,
     i.e. handling of `EWOULDBLOCK`, `EGAIN`, etc. Additionally, the functions in
-    this module don't perform a copy of application data buffers. *)
+    this module don't perform a copy of application data buffers.
+
+    [connect] and [accept] release the lock like their [Ssl] counterparts: the
+    handshake may run callbacks that call OCaml code, such as the one given to
+    {!set_context_alpn_select_callback}. *)
 module Runtime_lock : sig
   (** Connect an SSL socket. *)
   val connect : socket -> unit
@@ -673,7 +694,7 @@ module Runtime_lock : sig
   val read : socket -> Bytes.t -> int -> int -> int
 
   (** [read_into_bigarray sock ba off len] receives data from a connected SSL
-      socket. This function releases the runtime while the read takes place. *)
+      socket. *)
   val read_into_bigarray : socket -> bigarray -> int -> int -> int
 
   (** [write sock buf off len] sends data over a connected SSL socket. *)
@@ -684,12 +705,13 @@ module Runtime_lock : sig
   val write_substring : socket -> string -> int -> int -> int
 
   (** [write_bigarray sock ba off len] sends data over a connected SSL socket.
-      This function releases the runtime while the read takes place. *)
+  *)
   val write_bigarray : socket -> bigarray -> int -> int -> int
 
   (** {3 High-level communication functions} *)
 
-  (** Read from an SSL socket until the peer closes the connection. *)
+  (** Read from an SSL socket until the peer closes the connection, without a
+      size limit. *)
   val input_string : socket -> string
 
   (** Write a string on an SSL socket. *)

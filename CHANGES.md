@@ -4,6 +4,24 @@ Unreleased
 -  `Ssl.set_read_ahead` lets the sockets of a context read as many bytes as
    the network has, rather than one record at a time: a record then takes one
    system call rather than two.
+-  Require OpenSSL 3.0 or later. OpenSSL 1.1.1 has had no public security
+   fixes since September 2023. Building against an older version fails with
+   an error.
+-  `Ssl.Runtime_lock.accept` no longer hangs on a context with an ALPN select
+   callback. `Ssl.Runtime_lock.accept` and `Ssl.Runtime_lock.connect` release
+   the runtime lock during the handshake, like `Ssl.accept` and `Ssl.connect`,
+   so that callbacks running OCaml code can take it.
+-  Add `SECURITY.md`: how to report a vulnerability, what ocaml-ssl guarantees
+   about peer input and API misuse, and what the program is responsible for.
+-  `Ssl.embed_socket` no longer crashes the program later when it raises
+   `Invalid_socket` or `Handler_error`: the socket block it had allocated was
+   finalized with an uninitialized pointer, which it passed to `SSL_free`.
+-  Document what the program is responsible for: peer verification is off by
+   default and `open_connection` checks no name, `verify` passes without a peer
+   certificate, `get_subject` and `get_issuer` are display strings,
+   `input_string` has no size limit, and a socket is used from one thread at a
+   time without owning its file descriptor. A host or IP address mismatch
+   raises `Error_v_application_verification`.
 
 0.8.1 (2026-11-01)
 =====
