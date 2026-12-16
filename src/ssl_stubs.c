@@ -735,6 +735,16 @@ CAMLprim value ocaml_ssl_ctx_set_verify_depth(value context, value vdepth) {
   CAMLreturn(Val_unit);
 }
 
+CAMLprim value ocaml_ssl_ctx_set_read_ahead(value context, value vyes) {
+  CAMLparam2(context, vyes);
+  SSL_CTX *ctx = Ctx_val(context);
+  int yes = Bool_val(vyes);
+
+  SSL_CTX_set_read_ahead(ctx, yes);
+
+  CAMLreturn(Val_unit);
+}
+
 CAMLprim value ocaml_ssl_ctx_set_client_CA_list_from_file(value context,
                                                           value vfilename) {
   CAMLparam2(context, vfilename);
